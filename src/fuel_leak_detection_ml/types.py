@@ -20,6 +20,7 @@ class TankData(TypedDict):
 
 class Sequence(TypedDict):
     """A single temporal sequence (42 days) with leak metadata."""
+    tank_id: int                # Source tank index within generation input
     leakstart: int              # Day index when leak begins
     leaksize: float             # Leak volume per day (0 for normal)
     offset: int                 # Position in original tank data
@@ -90,7 +91,7 @@ SplitData = tuple[
     npt.NDArray[np.float64],    # X_train
     list[int],                   # y_train
     npt.NDArray[np.int64],       # groups (sequence origin IDs for GroupKFold)
-    ColumnTransformer,           # col_transform
+    ColumnTransformer,           # identity column adapter (v1.1; raw features)
     list[TestSample],            # train_bin
     list[TestSample],            # train_no_bin
     list[TestSample],            # tests_bin

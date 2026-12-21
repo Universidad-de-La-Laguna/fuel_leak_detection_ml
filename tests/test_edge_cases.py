@@ -54,8 +54,8 @@ class TestWindowSize1:
         assert result[1] == 0.0  # std of single value = 0
 
     def test_diff_variation(self, window_1day):
-        result = _diff_variation(window_1day)
-        assert result == []  # W-1 = 0 elements
+        with pytest.raises(ValueError, match='win_size'):
+            _diff_variation(window_1day)  # W-1 = 0 elements
 
     def test_cumulative_variation(self, window_1day):
         result = _cumulative_variation(window_1day)
@@ -131,14 +131,14 @@ class TestCompareModelsEdgeCases:
 class TestTighterAssertions:
     """E6: Tighten existing test assertions."""
 
-    def test_standardized_means_near_zero(self, seq_data):
+    def test_feature_scale_is_preserved_until_fit(self, seq_data):
         from fuel_leak_detection_ml.training import _make_training_set
         from fuel_leak_detection_ml.features import _variation
         sequences = seq_data['normal'][:5] + seq_data['constant'][:5]
-        X, _, _, _ = _make_training_set(sequences, _variation, win_size=5)
-        col_means = np.mean(X, axis=0)
-        for m in col_means:
-            assert abs(m) < 0.1, f"Mean {m} too far from 0 (tightened from 0.5)"
+        X, _, _, _ = _make_training_set(sequences, _variation, win_size=5, rng=np.random.RandomState(7))
+        doubled = [{**seq, 'varia': [2*x for x in seq['varia']]} for seq in sequences]
+        XX, _, _, _ = _make_training_set(doubled, _variation, win_size=5, rng=np.random.RandomState(7))
+        np.testing.assert_allclose(XX, X * 2)
 
 
 def _cli_executable() -> str:

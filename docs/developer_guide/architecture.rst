@@ -62,12 +62,12 @@ Design Decisions
 ----------------
 
 **Modular architecture**: Each module has a single responsibility. Circular
-dependencies are avoided by keeping ``types.py`` dependency-free and having
+dependencies are avoided by using shared types in ``types.py`` and having
 ``training.py`` import from lower-level modules.
 
-**GroupKFold cross-validation**: Windows from the same source sequence are
-kept together during cross-validation to prevent temporal leakage within
-the CV folds.
+**Grouped cross-validation**: Pair mode keeps normal/leak twins together but
+other offsets can overlap. Tank holdout groups both inner CV and outer testing
+by tank. Scalers are fitted inside estimator pipelines within each CV fold.
 
 **Characteristic function protocol**: Features are registered as plain
 callables (no inheritance required), making it trivial to add custom features

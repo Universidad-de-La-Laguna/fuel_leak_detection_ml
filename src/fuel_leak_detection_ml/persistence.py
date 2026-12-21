@@ -6,8 +6,11 @@ and from disk, and consolidates saved results into analysis-ready DataFrames.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import platform
+from importlib.metadata import version
 from typing import Any
 
 import joblib
@@ -44,6 +47,13 @@ def _dump_parameters(
     """
     training_param = dict(param)  # shallow copy: do not mutate the caller's dict
     training_param['input_file_name'] = input_file_name
+    if input_file_name and os.path.isfile(input_file_name):
+        with open(input_file_name, 'rb') as source:
+            training_param['input_sha256'] = hashlib.sha256(source.read()).hexdigest()
+    training_param['python'] = platform.python_version()
+    training_param['dependencies'] = {name: version(name) for name in ('numpy', 'pandas', 'scipy', 'scikit-learn', 'joblib')}
+    from . import __version__  # lazy: avoids a circular import at package load
+    training_param['software_version'] = __version__
     training_param['leak_name'] = leak_name
     training_param['char_name'] = char_name
     def _default_serializer(o):
@@ -73,7 +83,7 @@ def _dump_model(
     dump_name = f'{model_name}_{win_size}'
     joblib.dump(model_gs.best_estimator_, os.path.join(result_path, f'{dump_name}_model.joblib'))
     model_info: ModelInfo = {
-        'best_params': model_gs.best_params_,
+        'best_params': {k.removeprefix('model__'): v for k, v in model_gs.best_params_.items()},
         'best_score': model_gs.best_score_,
         'error_rates': error_rates,
         'data': data,
@@ -174,3 +184,16 @@ def _create_result_subdir(
             counter += 1
             continue
         return result_path
+
+
+def load_model(experiment_path: str, win_size: int, model_name: str) -> tuple[Any, ModelInfo]:
+    """Load a trusted v1.1 pipeline and metadata for prediction on raw features.
+
+    Only load trusted local joblib artifacts. Use the same characteristic and
+    window size as training; scaling is already part of the returned pipeline.
+    Legacy estimator-only artifacts must be retrained.
+    """
+    model, info = _load_model(experiment_path, win_size, model_name)
+    if info['data'].get('feature_space') != 'raw':
+        raise ValueError('Legacy model lacks a complete pipeline; retrain with version 1.1 or later')
+    return model, info

@@ -51,6 +51,12 @@ def make_seq_file(
                 'theor': [9800.0]*60, 'varia': [0.0]*60}
         make_seq_file([tank], 'sequences.pkl', random_state=42)
     """
+    if sample_length <= 0 or gen_sample_step <= 0 or detection_deadline <= 0:
+        raise ValueError('Sequence length, step and deadline must be positive')
+    if not 0 <= leak_start <= sample_length - detection_deadline:
+        raise ValueError('leak_start must leave the full detection_deadline within sample_length')
+    if not np.isfinite(leak_size) or leak_size <= 0:
+        raise ValueError('leak_size must be positive and finite')
     REQUIRED_KEYS = {'start', 'final', 'sales', 'theor', 'varia'}
     tanks = list(tanks)
     if len(tanks) == 0:
@@ -59,6 +65,8 @@ def make_seq_file(
         missing = REQUIRED_KEYS - set(tank_data.keys())
         if missing:
             raise ValueError(f"Tank {i} is missing required keys: {missing}")
+        if any(not np.isfinite(np.asarray(tank_data[key], dtype=float)).all() for key in REQUIRED_KEYS):
+            raise ValueError(f'Tank {i} must contain finite numeric data; impute missing values first')
         lengths = {key: len(tank_data[key]) for key in REQUIRED_KEYS}
         if len(set(lengths.values())) > 1:
             raise ValueError(f"Tank {i} has inconsistent data lengths: {lengths}")
@@ -71,13 +79,13 @@ def make_seq_file(
     rng = np.random.RandomState(random_state)
 
     sequences: SequenceFile = {'normal': [], 'constant': [], 'variable': []}
-    for tank_data in tanks:
+    for tank_id, tank_data in enumerate(tanks):
         # Leakless sequences
         # list(...) forces a real copy: with numpy-array tank data a bare
         # slice would be a *view*, and the leak injection below would mutate
         # the normal sequences and the caller's arrays in place.
         noleak_seq = [
-            dict([('leakstart', leak_start), ('leaksize', 0), ('offset', offset), ('leaks', [0] * sample_length)] +
+            dict([('tank_id', tank_id), ('leakstart', leak_start), ('leaksize', 0), ('offset', offset), ('leaks', [0] * sample_length)] +
                  [(key, list(values[offset:offset + sample_length])) for key, values in tank_data.items()])
             for offset in range(0, len(tank_data['final']) - sample_length + 1, gen_sample_step)]
 

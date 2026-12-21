@@ -1,60 +1,63 @@
 # LeakSense — Fuel Leak Detection ML Library
 
 [![CI](https://github.com/Universidad-de-La-Laguna/fuel_leak_detection_ml/actions/workflows/ci.yml/badge.svg)](https://github.com/Universidad-de-La-Laguna/fuel_leak_detection_ml/actions/workflows/ci.yml)
-[![Python](https://img.shields.io/pypi/pyversions/fuel-leak-detection-ml)](https://pypi.org/project/fuel-leak-detection-ml/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE.txt)
 
-**LeakSense** (`fuel_leak_detection_ml`) is a Python library for detecting fuel leaks in storage tanks using machine learning on inventory data, following the European standard **UNE-EN 13160-5:2017**.
+**LeakSense** (`fuel_leak_detection_ml`, version 1.1.0) is a Python library for
+inventory-based fuel-leak classification experiments in underground storage
+tanks, following the research configuration derived from the European standard
+**UNE-EN 13160-5:2017** (42-day records, leak of 0.8 L/h = 19.2 L/day injected
+from day 28, 14-day detection interval). It packages the methodology of three
+prior studies by the authors (Sigut et al. 2014; Alayón et al. 2020; Toledo et
+al. 2024) into a tested, documented, reusable tool.
+
+It is research software: the examples do not establish regulatory certification
+or field performance. An amended edition, UNE-EN 13160-5:2017+A1:2025, exists;
+conformity with that amendment has not been assessed.
 
 ## Architecture
 
 ```
-                    Excel/CSV files
+                    Excel/CSV files (station, tank, date columns)
                          |
-                    get_file_data()
+                    get_file_data()         identity + consecutive-date validation
                          |
-                  impute_missing_values()  [optional]
+                  impute_missing_values()   [optional]
                          |
-                    make_seq_file()  ───────────> sequences.pkl
+                    make_seq_file()  ───────────> sequences.pkl (tank_id, offset)
                          |
-                  train_test_splits()
+                  train_test_splits()       split_by='pair' | 'tank'; raw features
                     /          \
           train_test_models()   EDA tools
           /    |    |    \      (summary_statistics, compute_separability_metrics,
          NB   LR  SVM   RF     plot_feature_pca, plot_feature_scatter, ...)
-         DT  KNN  MLP  Baseline
+         DT  KNN  MLP  GB  HGB  + ThresholdDetector baseline
+                    |           Pipeline(StandardScaler, model) fitted inside grouped CV
                     \
-            compute_sequence_detection_rate()
-            compute_detection_delay()
-            bootstrap_ci() / compare_models()
-            plot_confusion_matrices()
-            results_to_latex()
+            test_model() / load_model()     archived test set, fitted pipeline
+            compute_sequence_detection_rate(), compute_detection_delay()
+            bootstrap_ci() / compare_models() / compare_all_models()
+            plot_confusion_matrices(), results_to_latex()
 ```
 
-## Overview
+## Capabilities
 
-This library provides a complete machine learning pipeline for fuel leak detection, organized in three main modules:
-
-1. **Sequence Generation** -- Extracts 42-day temporal sequences from tank inventory files and simulates constant and variable volume fuel leaks starting from day 28, as specified in UNE-EN 13160-5:2017.
-
-2. **Model Generation** -- Splits sequences into train/test sets using a sliding window technique, trains nine machine learning classifiers (Naive Bayes, Logistic Regression, SVM, Decision Tree, KNN, Random Forest, MLP, Gradient Boosting, Hist Gradient Boosting) plus a threshold-detector baseline, with hyperparameter optimization via grid search, and evaluates them using domain-specific metrics.
-
-3. **Visualization** -- Generates precision-recall curves, ROC curves, error rate tables, and trend charts for each trained model.
-
-### Key Features
-
-- **Standards-compliant**: Implements the detection protocol defined in UNE-EN 13160-5:2017, including the 14-day detection window requirement.
-- **9 ML models + baseline**: Naive Bayes, Logistic Regression, SVM, Decision Tree, KNN, Random Forest, MLP, Gradient Boosting, Hist Gradient Boosting, plus a non-ML threshold detector baseline. Custom sklearn-compatible models supported.
-- **8 feature extractors**: Variation, aggregated variation, sales-variation, variation-over-sales, window statistics, diff variation, cumulative variation, filtered aggregated variation. Custom features via `register_characteristic()`.
-- **Domain-specific evaluation**: MALE metric (volume-weighted), sequence-level detection rate, detection delay, bootstrap confidence intervals, Wilcoxon/Friedman statistical tests.
-- **Rigorous methodology**: GroupKFold cross-validation (prevents temporal leakage), repeated evaluation with multiple random splits, leave-one-tank-out cross-validation, class imbalance handling.
-- **Full EDA suite**: Summary statistics, data quality detection, feature separability analysis (Fisher ratio, KS test, PCA, scatter plots), class balance reports.
-- **12 visualization types**: Confusion matrices, calibration curves, learning curves, detection timelines, model comparison dashboards, LaTeX table export.
-- **CLI and model persistence**: Command-line interface for scripting, save/reload trained models, load experiment results into DataFrames.
+- Paired normal, constant-leak and variable-leak 42-day sequences from daily inventory.
+- Eight feature extractors (custom ones via `register_characteristic()`), nine
+  grid-searched classifiers and a fitted threshold reference rule.
+- Fold-local scaling inside a scikit-learn `Pipeline`; twin sequences share CV
+  groups; optional tank-disjoint model selection and holdout (`split_by='tank'`)
+  and `leave_one_tank_out()`.
+- Window metrics (MAE, cost-weighted MALE), sequence detection rate, false
+  alarms, detection delay, `compliance_days`, bootstrap CIs, Wilcoxon/Friedman
+  tests with Holm correction, 11 plot types and LaTeX export.
+- Experiments persist the fitted pipeline, raw test features, labels, forecasts,
+  penalty, seed, input checksum and dependency versions; `test_model()` and the
+  CLI reevaluate the archived test set exactly.
 
 ## Installation
 
-### From source (current)
+From source (current):
 
 ```bash
 git clone https://github.com/Universidad-de-La-Laguna/fuel_leak_detection_ml.git
@@ -62,265 +65,161 @@ cd fuel_leak_detection_ml
 pip install .
 ```
 
-### From PyPI (upcoming)
+From PyPI (once released): `pip install fuel-leak-detection-ml`
+
+For the exact article environment use Python 3.12 and install
+`requirements-reproduction.txt` first (see *Reproduce the article*).
+
+## Quick start
+
+Run the complete, self-contained example — synthetic CSV inventory with station
+IDs and dates, tank-disjoint training, save and exact reload:
 
 ```bash
-pip install fuel-leak-detection-ml
+python examples/reload_pipeline.py
 ```
 
-### Dependencies
-
-- Python >= 3.9
-- numpy, pandas, scikit-learn, scipy, matplotlib, seaborn, joblib
-
-## Quick Start
-
-### 1. Prepare data
-
-Each tank must be a dictionary with daily inventory values:
+Or step by step:
 
 ```python
-tank = {
-    'start': [15000.0, 14800.0, ...],   # Opening stock (litres)
-    'final': [14800.0, 14600.0, ...],   # Closing stock (litres)
-    'sales': [200.0, 200.0, ...],       # Daily sales (litres)
-    'theor': [14800.0, 14600.0, ...],   # Theoretical stock (litres)
-    'varia': [-0.5, 0.3, ...],          # Variation: final - theoretical
-}
-tanks = [tank]  # List of tank dictionaries
+from sklearn.naive_bayes import GaussianNB
+from fuel_leak_detection_ml import (get_file_data, make_seq_file,
+    train_test_splits, train_test_models, test_model, load_model,
+    model_data, ThresholdDetector)
+
+# 1. Load daily inventory (start/final/sales/theor/varia) with identity checks
+tanks = get_file_data(['station_A.xlsx'], station_column='station',
+                      date_column='date')
+
+# 2. Build 42-day sequences: leak-free + constant/variable leaks from day 28
+make_seq_file(tanks, 'sequences.pkl', random_state=42)
+
+# 3. Raw 'variation' features for window sizes 5 and 14, whole tanks held out
+splits = train_test_splits('sequences.pkl', 'constant', 'variation',
+                           win_sizes=[5, 14], random_state=42, split_by='tank')
+
+# 4. Grid-search the 9 default classifiers + the threshold baseline
+models = {**model_data,
+          'Threshold Baseline': {'model': ThresholdDetector, 'grid': {}}}
+results = train_test_models(models, splits, output_path='results',
+                            input_file_name='sequences.pkl',
+                            leak_name='constant', char_name='variation',
+                            random_state=42, false_alarm_penalty=282.8)
+
+# 5. Exact reevaluation of the archived test set, or prediction on new windows
+metrics = test_model('results/experiment_1', 14, 'Random Forest')
+pipeline, info = load_model('results/experiment_1', 14, 'Random Forest')
 ```
 
-To generate synthetic example data for testing:
+Each call with `output_path` creates a new numbered `experiment_N/`. Only load
+trusted joblib/pickle artifacts. Models and splits from version 1.0.x use a
+different feature-space contract: see [MIGRATION.md](MIGRATION.md).
+
+## Input contract
+
+Each tank has equally long numeric arrays `start`, `final`, `sales`, `theor`,
+`varia` in litres, one ordered record per consecutive day. Use `station_column`
+and `date_column` when loading CSV/Excel: dates are sorted and duplicates or
+gaps rejected; repeated tank IDs across files require station IDs or an explicit
+`assume_same_tanks=True`. Without dates, continuity is the caller's
+responsibility. Impute missing values before sequence generation; dropping an
+interior day breaks the daily protocol. `get_file_data()` reads the second sheet
+of an Excel workbook by default and expects the Spanish column names of
+`DEFAULT_COLUMN_MAP`; pass `column_map` and `sheet_index` for other layouts.
+
+## CLI
 
 ```bash
-python scripts/generate_example_data.py
-```
-
-### 2. Generate sequences
-
-```python
-from fuel_leak_detection_ml import make_seq_file, load_seq_file
-
-make_seq_file(tanks, 'sequences.pkl')
-```
-
-### 3. Train and test models
-
-```python
-from fuel_leak_detection_ml import train_test_splits, train_test_models, model_data
-
-splits = train_test_splits('sequences.pkl', 'constant', 'variation', win_sizes=[5, 10, 14])
-train_test_models(model_data, splits, output_path='results/',
-                  input_file_name='sequences.pkl', leak_name='constant', char_name='variation')
-```
-
-### 4. Test a saved model
-
-```python
-from fuel_leak_detection_ml import test_model
-
-test_model('results/experiment_1', win_size=14, model_name='Random Forest',
-           tests_bin=splits[14][6], tests_no_bin=splits[14][7])
-```
-
-### 5. Visualize results
-
-```python
-from fuel_leak_detection_ml import plot_error_by_leak_day
-
-experiment_list = [{'feature': 'Variation', 'leak': 'Constant', 'exp_numbers': ['1']}]
-plot_error_by_leak_day('results/', 'experiment_', win_size=14, experiment_list=experiment_list)
-```
-
-## Trying the Library
-
-Three levels of documentation are available, from quick overview to hands-on execution:
-
-| Resource | Description | How to use |
-|---|---|---|
-| [Quick Start](#quick-start) | Minimal code snippets for each pipeline stage | Read above |
-| [User Guide](docs/user_guide/) | 8 chapters covering data preparation, sequence generation, features, training, evaluation, EDA, custom extensions, and CLI | `sphinx-build -b html docs docs/_build/html` and open in browser |
-| **[Guided Tour](examples/try_library.py)** | Self-contained 18-step script that runs the full pipeline with synthetic data | `python examples/try_library.py` |
-
-### Running the Guided Tour
-
-The fastest way to see the library in action. All output is written to `output/` (git-ignored), so your repository stays clean:
-
-```bash
-git clone https://github.com/Universidad-de-La-Laguna/fuel_leak_detection_ml.git
-cd fuel_leak_detection_ml
-python -m venv venv && source venv/bin/activate
-pip install -e .
-python examples/try_library.py
-```
-
-The script walks through 18 steps with printed explanations at each stage:
-
-1. **Generate synthetic tank data** (3 tanks, 120 days each)
-2. **Inspect data quality** (summary statistics, NaN detection, outlier flags)
-3. **Generate sequences** with constant and variable simulated leaks
-4. **Analyse class balance** per window size
-5. **Explore feature separability** (Fisher ratio, KS test, univariate AUC)
-6. **Train models** (Naive Bayes + Logistic Regression as fast demo)
-7. **Load saved results** from disk into a DataFrame
-8. **Compute sequence-level detection rate** (per UNE-EN 13160-5)
-9. **Bootstrap confidence interval** on MAE
-10. **Repeated evaluation** (3 random splits with mean and std)
-11. **Detection delay analysis** (windows between leak onset and first alarm)
-12. **Statistical model comparison** (Wilcoxon signed-rank test, effect size)
-13. **Baseline comparison** (non-ML ThresholdDetector vs Naive Bayes)
-14. **Feature importance and learning curves** (Random Forest)
-15. **Outlier detection and preprocessing** (z-score flags, NaN imputation)
-16. **Export results to LaTeX** (booktabs table for the manuscript)
-17. **Advanced feature: filtered aggregated variation** (factory extractor)
-18. **Leave-one-tank-out cross-validation** (generalisation to unseen tanks)
-
-After execution, all generated files are in `output/`:
-
-```
-output/
-  sequences.pkl
-  results/
-    experiment_1/
-      Naive Bayes_5_model.joblib
-      Naive Bayes_5_model_info.json
-      ...
-```
-
-Clean up: `rm -rf output/`
-
-### Other Examples
-
-| File | Description |
-|---|---|
-| [`examples/full_pipeline.py`](examples/full_pipeline.py) | Complete pipeline with custom features (writes to `/tmp`) |
-| [`examples/full_pipeline.ipynb`](examples/full_pipeline.ipynb) | Same pipeline as Jupyter notebook (for Colab or local Jupyter) |
-| [`examples/penalty_sensitivity.py`](examples/penalty_sensitivity.py) | MALE penalty sensitivity analysis (ranking stability) |
-| [`scripts/generate_example_data.py`](scripts/generate_example_data.py) | Generate `data/example_sequences.pkl` for other experiments |
-
-### Command-Line Interface
-
-The library also provides a CLI for scripting and batch processing:
-
-```bash
-# Generate sequences from Excel data
-fuel-leak-detect generate --input station.xlsx --output sequences.pkl --seed 42
-
-# Train all default models
-fuel-leak-detect -v train --sequences sequences.pkl --leak constant \
-    --feature variation --output results/ --win-sizes 5,10,14 --seed 42
-
-# Evaluate a saved model (use the SAME --seed as the train run,
-# otherwise the rebuilt test set may overlap the training data)
+fuel-leak-detect generate --input inventory.xlsx --output sequences.pkl --seed 42
+fuel-leak-detect train --sequences sequences.pkl --leak constant --feature variation \
+                       --output results --win-sizes 5,14 --seed 42
 fuel-leak-detect evaluate --model-path results/experiment_1 \
-    --model-name "Naive Bayes" --win-size 14 \
-    --sequences sequences.pkl --leak constant --feature variation --seed 42
+                          --model-name "Naive Bayes" --win-size 14
 ```
 
-Note: `generate` expects the spreadsheet layout of the original Spanish inventory files — Excel data on the **second sheet**, with Spanish column names (`Tanque`, `Carburante`, `C Stock Inicial`, `C Stock Final`, `Ventas`, `C. Stock teórico`, `CVariacion + Otros`). For other layouts, use `get_file_data()` from the Python API, which accepts `column_map` and `sheet_index` overrides (see [docs/cli.rst](docs/cli.rst)).
+`evaluate` prints JSON metrics for the archived test set with the original
+penalty; it never rebuilds a split. CLI training uses the paired-sequence split;
+use the Python API for tank holdout and custom station/date columns.
 
-## Available Models
+## Evaluation limits
 
-| Model | Hyperparameters Tuned | Class Weight |
-|---|---|---|
-| Naive Bayes | -- | -- |
-| Logistic Regression | C, penalty, solver | balanced option |
-| Support Vector Machine | C (RBF kernel fixed) | balanced option |
-| Decision Tree | max_depth, min_samples_leaf | balanced option |
-| K Nearest Neighbors | n_neighbors | -- |
-| Random Forest | n_estimators, max_depth, min_samples_leaf | balanced option |
-| Multi Layer Perceptron | hidden_layer_sizes, solver, alpha | -- |
-| Gradient Boosting | n_estimators, max_depth, learning_rate | -- |
-| Hist Gradient Boosting | max_iter, max_depth, learning_rate | balanced option |
-| Threshold Detector (baseline) | auto_threshold | -- |
+The default pair split keeps twins together but other offsets of the same tank
+may share raw days; use `split_by='tank'` (at least three tanks) or
+`leave_one_tank_out()` for tank-disjoint evaluation. Tank separation is not
+station separation. MALE is a mean equivalent cost per window that combines
+missed daily leak volume with a configurable false-alarm penalty; fix the
+penalty when comparing different test sets. `compliance_days` and
+`train_accepted` are research diagnostics, not certificates. Statistical helpers
+need independent sampling units: overlapping windows and repeated random splits
+of the same records are not independent datasets. `diff_variation` needs a
+window of at least 2; bind `make_filtered_agr_variation(first_day=...)` for
+short windows. Convergence warnings are kept visible.
 
-Custom models compatible with the scikit-learn API can be added at runtime. See [Custom Extensions](docs/user_guide/custom_extensions.rst).
+## Reproduce the article
 
-## Feature Extraction Methods
+```bash
+python -m pip install -r requirements-reproduction.txt
+python -m pip install .
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python paper/make_article_figures.py
+```
 
-| Method | Key | Dimensions | Description |
-|---|---|---|---|
-| Variation | `variation` | *W* | Raw daily variation values within the window |
-| Aggregated Variation | `agr_variation` | 1 | Sum of variation values within the window |
-| Sales + Variation | `sales_variation` | 2*W* | Concatenation of sales and variation vectors |
-| Variation / Sales | `var_over_sales` | *W* | Ratio of variation to sales per day |
-| Window Statistics | `window_statistics` | 8 | Mean, std, min, max, range, skewness, sign changes, trend |
-| Diff Variation | `diff_variation` | *W*-1 | First difference of variation (rate of change) |
-| Cumulative Variation | `cumulative_variation` | *W* | Running sum (steady decrease indicates leak) |
-| Filtered Aggregated Var. | `filtered_agr_var` | 3 | Statistical filtering with probability estimation |
+See [paper/README.md](paper/README.md). The JSON output records seed, partition,
+penalty, dependency versions and per-sequence metrics; the source distribution
+ships the script and the expected results, the wheel installs the library only.
 
-Where *W* = window size. Custom features can be registered with `register_characteristic()`.
+## Tests and documentation
 
-## Evaluation Metrics
+```bash
+python -m pip install '.[dev,docs]'
+python -m pytest                       # 300 tests
+python -m sphinx -b html docs docs/_build/html
+```
 
-- **MAE** (Mean Absolute Error): Binary prediction error per window.
-- **MALE** (Mean Accumulated Leak Error): Penalizes false negatives by actual leaked volume and false positives by a configurable penalty. This domain-specific metric reflects the real cost of missed detections.
-- **Sequence-level detection rate**: Fraction of leak sequences where at least one window triggers an alarm (per UNE-EN 13160-5).
-- **Detection delay**: Number of windows between leak onset and first alarm.
-- **Bootstrap confidence intervals**: Mean with 95% CI for any metric.
-- **Statistical model comparison**: Wilcoxon signed-rank test (pairwise) and Friedman test (multi-model).
-- **Threshold optimization**: Fixed (0.5), Youden's J statistic, and F1-score optimal thresholds.
+Set `LEAKSENSE_DOCS_OFFLINE=1` for an offline manual build. The API targets
+Python 3.9+; CI runs the suite on Linux (3.9–3.12) and an install smoke test on
+Windows and macOS.
 
-## Project Structure
+## Project structure
 
 ```
 fuel_leak_detection_ml/
-  src/fuel_leak_detection_ml/
-    __init__.py              # Public API (40 exports)
-    baseline.py              # ThresholdDetector (non-ML baseline)
-    cli.py                   # Command-line interface
-    data_loading.py          # Excel/CSV reader
-    eda.py                   # Exploratory data analysis
-    evaluation.py            # Metrics: MAE, MALE, detection rate, bootstrap CI
-    features.py              # 8 feature extractors + custom registration
-    models.py                # 9 ML model configurations
-    persistence.py           # Model save/load
-    preprocessing.py         # NaN imputation, outlier detection
-    sequences.py             # UNE-EN 13160-5 sequence generation
-    training.py              # GroupKFold training pipeline
-    types.py                 # TypedDict definitions
-    visualization.py         # 12 plot types (ROC, PR, confusion, calibration, ...)
-  tests/                     # 289 automated tests (pytest)
-  docs/                      # Sphinx documentation (17 chapters)
-  examples/                  # Reproducible examples (script + notebook)
-  scripts/                   # Utility scripts (synthetic data generation)
-  data/                      # Example data files (generated, git-ignored)
+├── src/fuel_leak_detection_ml/   # 13 modules: data_loading, preprocessing, sequences,
+│                                 #   features, training, evaluation, baseline, models,
+│                                 #   persistence, visualization, eda, types, cli
+├── tests/                        # 300 automated tests (pytest)
+├── docs/                         # Sphinx documentation (17 chapters)
+├── examples/                     # reload_pipeline.py (complete), try_library.py (18-step tour),
+│                                 #   full_pipeline.py / .ipynb
+├── paper/                        # article figure script + expected results
+├── data/                         # example data (generated, git-ignored)
+└── scripts/                      # helper scripts
 ```
-
-## Related Publications
-
-This library codifies the methodology developed across three prior publications:
-
-1. Sigut, M., Alayón, S., Hernández, E. (2014). "Applying pattern classification techniques to the early detection of fuel leaks in petrol stations". *Journal of Cleaner Production*, 80, 262-270. [doi:10.1016/j.jclepro.2014.05.070](https://doi.org/10.1016/j.jclepro.2014.05.070)
-
-2. Alayón, S., Sigut, M., Arnay, R., Toledo, P. (2020). "Time windows: The key to improving the early detection of fuel leaks in petrol stations". *Safety Science*, 130, 104874. [doi:10.1016/j.ssci.2020.104874](https://doi.org/10.1016/j.ssci.2020.104874)
-
-3. Toledo, P., Arnay, R., Hernández, J., Sigut, M., Alayón, S. (2024). "Towards a more realistic approach to the problem of detecting fuel leaks in filling stations: Mixed time windows". *Journal of Cleaner Production*, 468, 143094. [doi:10.1016/j.jclepro.2024.143094](https://doi.org/10.1016/j.jclepro.2024.143094)
 
 ## Citation
 
-If you use this software in your research, please cite:
+See [CITATION.cff](CITATION.cff). The accompanying SoftwareX manuscript is in
+preparation; the code archive DOI is added by the authors after deposition.
 
 ```bibtex
 @article{arnay2026fuel,
-  title = {TODO: add upon acceptance},
-  author = {Arnay, Rafael and Hern{\'a}ndez Aceituno, Javier and Sigut Saavedra, Marta and Alay{\'o}n Miranda, Silvia and Toledo Delgado, Pedro Antonio},
+  title   = {LeakSense: A Python library for machine-learning-based fuel leak
+             detection in underground storage tanks},
+  author  = {Arnay, Rafael and Hern{\'a}ndez-Aceituno, Javier and
+             Sigut-Saavedra, Marta and Alay{\'o}n-Miranda, Silvia and
+             Toledo-Delgado, Pedro},
   journal = {SoftwareX},
-  year = {2026},
-  doi = {TODO: add upon acceptance}
+  year    = {2026},
+  note    = {In preparation}
 }
 ```
 
-## License
-
-This project is licensed under the MIT License. See [LICENSE.txt](LICENSE.txt) for details.
+Background publications: Sigut et al. (2014), J. Cleaner Production,
+10.1016/j.jclepro.2014.05.070; Alayón, Sigut, Arnay and Toledo (2020), Safety
+Science, 10.1016/j.ssci.2020.104874; Toledo et al. (2024), J. Cleaner
+Production, 10.1016/j.jclepro.2024.143094.
 
 ## Authors
 
-- Rafael Arnay (rarnayde@ull.edu.es)
-- Javier Hernández Aceituno (jhernaac@ull.edu.es)
-- Marta Sigut Saavedra (marsigut@ull.edu.es)
-- Silvia Alayón Miranda (salayon@ull.edu.es)
-- Pedro Antonio Toledo Delgado (petode@ull.edu.es)
-
-Universidad de La Laguna, Spain
+Rafael Arnay, Javier Hernández Aceituno, Marta Sigut Saavedra, Silvia Alayón
+Miranda, Pedro Antonio Toledo Delgado — Universidad de La Laguna.
+Support: petode@ull.edu.es. Licence: MIT.

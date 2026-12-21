@@ -26,7 +26,7 @@ from sklearn.metrics import (
     roc_auc_score,
     roc_curve,
 )
-from sklearn.model_selection import GridSearchCV, GroupKFold
+from sklearn.model_selection import GroupKFold
 
 if TYPE_CHECKING:
     from .types import ModelSpec, TankData
@@ -591,7 +591,7 @@ def repeated_evaluation(
     """
     from .features import characteristics
     from .sequences import load_seq_file
-    from .training import _build_splits, _evaluate_on_tests, _make_estimator, _validate_params
+    from .training import _build_splits, _evaluate_on_tests, _make_model_search, _validate_params
 
     _validate_params(leak_name, char_name)
 
@@ -616,12 +616,13 @@ def repeated_evaluation(
                 _build_splits(seq_data, leak_name, characteristic, win_size, validation_ratio, rng)
 
             n_cv = min(5, len(np.unique(groups)))
+            if n_cv < 2:
+                raise ValueError('At least 2 source sequence pairs are required for grouped CV')
             cv = GroupKFold(n_splits=n_cv)
 
             for name in model_data:
-                model = _make_estimator(model_data[name]['model'], rng.randint(0, 2**31))
-                model_gs = GridSearchCV(model, model_data[name]['grid'],
-                                        cv=cv, scoring=scoring, return_train_score=True)
+                model_gs = _make_model_search(model_data[name]['model'], model_data[name]['grid'],
+                                             rng.randint(0, 2**31), cv, scoring)
                 model_gs.fit(X_train, y_train, groups=groups)
 
                 y_error_MAE, y_error_MALE, _ = _evaluate_on_tests(
@@ -713,7 +714,7 @@ def leave_one_tank_out(
     from .training import (
         _evaluate_on_tests,
         _get_test_samples_from_seq,
-        _make_estimator,
+        _make_model_search,
         _make_training_set,
         _validate_params,
     )
@@ -725,6 +726,8 @@ def leave_one_tank_out(
 
     characteristic = characteristics[char_name]
     n_tanks = len(tanks)
+    if n_tanks < 2:
+        raise ValueError('leave_one_tank_out requires at least 2 tanks')
     all_folds: list[dict] = []
 
     for held_out in range(n_tanks):
@@ -735,19 +738,19 @@ def leave_one_tank_out(
 
         rng = np.random.RandomState(random_state)
 
-        with tempfile.NamedTemporaryFile(suffix='.pkl', delete=False) as f_train, \
-             tempfile.NamedTemporaryFile(suffix='.pkl', delete=False) as f_test:
-            make_seq_file(train_tanks, f_train.name, leak_size=leak_size, random_state=random_state)
-            make_seq_file(test_tanks, f_test.name, leak_size=leak_size, random_state=random_state)
-
-            train_seq = load_seq_file(f_train.name)
-            test_seq = load_seq_file(f_test.name)
+        with tempfile.TemporaryDirectory(prefix='leaksense_loto_') as tmp:
+            from pathlib import Path
+            train_path, test_path = str(Path(tmp) / 'train.pkl'), str(Path(tmp) / 'test.pkl')
+            make_seq_file(train_tanks, train_path, leak_size=leak_size, random_state=random_state)
+            make_seq_file(test_tanks, test_path, leak_size=leak_size, random_state=random_state)
+            train_seq, test_seq = load_seq_file(train_path), load_seq_file(test_path)
 
         fold_results: dict = {}
         for win_size in win_sizes:
             train_seqs = train_seq['normal'] + train_seq[leak_name]
             X_train, y_train, groups, col_transform = _make_training_set(
-                train_seqs, characteristic, win_size, binary=True, rng=rng)
+                train_seqs, characteristic, win_size, binary=True, rng=rng,
+                group_ids=list(range(len(train_seq['normal']))) * 2)
 
             tests_bin = [_get_test_samples_from_seq(s, col_transform, characteristic, win_size, binary=True)
                          for s in test_seq['normal'] + test_seq[leak_name]]
@@ -758,12 +761,13 @@ def leave_one_tank_out(
                 continue
 
             n_cv = min(5, len(np.unique(groups)))
+            if n_cv < 2:
+                raise ValueError('At least 2 source sequence pairs are required for grouped CV')
             cv = GroupKFold(n_splits=n_cv)
 
             for name in model_data:
-                model = _make_estimator(model_data[name]['model'], rng.randint(0, 2**31))
-                model_gs = GridSearchCV(model, model_data[name]['grid'],
-                                        cv=cv, scoring=scoring, return_train_score=True)
+                model_gs = _make_model_search(model_data[name]['model'], model_data[name]['grid'],
+                                             rng.randint(0, 2**31), cv, scoring)
                 model_gs.fit(X_train, y_train, groups=groups)
 
                 y_error_MAE, y_error_MALE, _ = _evaluate_on_tests(

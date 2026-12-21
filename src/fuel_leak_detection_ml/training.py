@@ -11,17 +11,16 @@ from __future__ import annotations
 
 import inspect
 import logging
-import warnings
 from collections.abc import Iterable, Iterator
 from typing import Any
 
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
-import sklearn
 from sklearn.base import BaseEstimator, clone
 from sklearn.compose import ColumnTransformer
 from sklearn.model_selection import GridSearchCV, GroupKFold, cross_val_predict
+from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.utils import shuffle
 
@@ -74,6 +73,16 @@ def _make_estimator(model_cls: type, random_state: int | None) -> BaseEstimator:
     if 'random_state' in inspect.signature(model_cls).parameters:
         return model_cls(random_state=random_state)
     return model_cls()
+
+
+def _make_model_search(model_cls, grid, random_state, cv, scoring):
+    """Fit preprocessing inside each CV fold; grids retain estimator-level names."""
+    pipeline = Pipeline([('scaler', StandardScaler()),
+                         ('model', _make_estimator(model_cls, random_state))])
+    grids = grid if isinstance(grid, list) else [grid]
+    prefixed = [{f'model__{key}': value for key, value in g.items()} for g in grids]
+    return GridSearchCV(pipeline, prefixed, cv=cv, scoring=scoring,
+                        return_train_score=True, error_score='raise')
 
 
 def _resolve_male_penalty(
@@ -143,8 +152,6 @@ def _evaluate_on_tests(
     return y_error_mae, y_error_male, y_tests_forecasts
 
 
-warnings.filterwarnings('ignore', category=sklearn.exceptions.ConvergenceWarning)
-
 VALID_LEAK_NAMES = {'constant', 'variable'}
 
 
@@ -205,7 +212,7 @@ def _make_training_set(
     rng: np.random.RandomState | None = None,
     group_ids: list[int] | None = None,
 ) -> tuple[npt.NDArray[np.float64], list[int], npt.NDArray[np.int64], ColumnTransformer]:
-    """Build a standardized training set from sequences.
+    """Build raw feature arrays from sequences; scaling is fitted inside CV.
 
     :param sequences: List of sequences to process
     :param characteristic: Feature extraction function
@@ -229,7 +236,11 @@ def _make_training_set(
         gid = group_ids[seq_idx] if group_ids is not None else seq_idx
         groups.extend([gid] * len(seq_win))
     train_data = pd.DataFrame([characteristic(sample) for sample in windows])
-    full_pipeline = ColumnTransformer([('num', StandardScaler(), list(train_data))], remainder='passthrough')
+    if train_data.empty or not np.isfinite(train_data.to_numpy(dtype=float)).all():
+        raise ValueError('Feature extraction must produce at least one finite numeric feature; check win_size')
+    # Retain the eight-element SplitData layout; slot 3 is now an identity
+    # column adapter. Scaling belongs inside the fitted estimator pipeline.
+    full_pipeline = ColumnTransformer([('num', 'passthrough', list(train_data))], remainder='drop')
 
     x_data = full_pipeline.fit_transform(train_data)
     random_seed = rng.randint(0, 2**31) if rng is not None else None
@@ -245,7 +256,7 @@ def _get_test_samples_from_seq(
     win_size: int,
     binary: bool = True,
 ) -> TestSample:
-    """Build standardized test samples from a single sequence.
+    """Build raw test features using the split column adapter.
 
     :param sequence: Sequence dict to process
     :param column_transformer: ColumnTransformer fitted on training data
@@ -266,6 +277,7 @@ def _build_splits(
     win_size: int,
     validation_ratio: float,
     rng: np.random.RandomState | None = None,
+    split_by: str = "pair",
 ) -> SplitData:
     """Build train/test split for a single window size.
 
@@ -280,9 +292,13 @@ def _build_splits(
     """
     if rng is None:
         rng = np.random.RandomState()
+    if not 0 < validation_ratio < 1:
+        raise ValueError('validation_ratio must be between 0 and 1')
+    if min(len(seq_data['normal']), len(seq_data[leak_name])) < 3:
+        raise ValueError('At least 3 sequences of each type are required for train/test and grouped CV')
     n_test = round(len(seq_data['normal']) * validation_ratio)
     # Guarantee at least 1 sequence of each type in both train and test
-    n_test = max(1, min(n_test, len(seq_data['normal']) - 1, len(seq_data[leak_name]) - 1))
+    n_test = max(1, min(n_test, len(seq_data['normal']) - 2, len(seq_data[leak_name]) - 2))
 
     # make_seq_file builds each leak sequence as a modified copy of the
     # normal sequence at the same index (same tank and offset; identical on
@@ -304,8 +320,28 @@ def _build_splits(
         rng.shuffle(normal_seqs)
         rng.shuffle(leak_seqs)
 
+    if split_by not in {'pair', 'tank'}:
+        raise ValueError("split_by must be 'pair' or 'tank'")
+    if split_by == 'tank':
+        if not paired or any('tank_id' not in seq for seq in seq_data['normal'] + seq_data[leak_name]):
+            raise ValueError('Tank splitting requires paired sequences with tank_id; regenerate sequence file')
+        if any((a['tank_id'], a['offset']) != (b['tank_id'], b['offset'])
+               for a, b in zip(seq_data['normal'], seq_data[leak_name])):
+            raise ValueError('Normal/leak sequences must have matching tank_id and offset')
+        tank_ids = sorted({seq['tank_id'] for seq in seq_data['normal']})
+        if len(tank_ids) < 3:
+            raise ValueError('Tank holdout with inner grouped CV requires at least 3 tanks')
+        n_test_tanks = max(1, min(round(len(tank_ids) * validation_ratio), len(tank_ids) - 2))
+        held_out = set(rng.permutation(tank_ids)[-n_test_tanks:])
+        train_idx = [i for i, seq in enumerate(seq_data['normal']) if seq['tank_id'] not in held_out]
+        test_idx = [i for i, seq in enumerate(seq_data['normal']) if seq['tank_id'] in held_out]
+        order = train_idx + test_idx
+        normal_seqs = [seq_data['normal'][i] for i in order]
+        leak_seqs = [seq_data[leak_name][i] for i in order]
+        n_test = len(test_idx)
     n_train = len(normal_seqs) - n_test
-    group_ids = list(range(n_train)) * 2 if paired else None
+    group_ids = ([seq['tank_id'] for seq in normal_seqs[:-n_test]] * 2
+                 if split_by == 'tank' else (list(range(n_train)) * 2 if paired else None))
     X_train, y_train, groups, col_transform = _make_training_set(
         normal_seqs[:-n_test] + leak_seqs[:-n_test],
         characteristic, win_size, binary=True, rng=rng, group_ids=group_ids)
@@ -320,6 +356,11 @@ def _build_splits(
     tests_no_bin = [_get_test_samples_from_seq(seq, col_transform, characteristic, win_size, binary=False)
                     for seq in normal_seqs[-n_test:] + leak_seqs[-n_test:]]
 
+    col_transform.split_metadata_ = {
+        'split_by': split_by,
+        'train_sources': [{'tank_id': s.get('tank_id'), 'offset': s['offset']} for s in normal_seqs[:-n_test]],
+        'test_sources': [{'tank_id': s.get('tank_id'), 'offset': s['offset']} for s in normal_seqs[-n_test:]],
+    }
     return X_train, y_train, groups, col_transform, train_bin, train_no_bin, tests_bin, tests_no_bin
 
 
@@ -365,13 +406,15 @@ def _evaluate_models_on_splits(
     """
     n_groups = len(np.unique(groups))
     n_cv_splits = min(5, n_groups)
+    if n_cv_splits < 2:
+        raise ValueError('At least 2 independent groups are required for cross-validation')
     cv = GroupKFold(n_splits=n_cv_splits)
     results: dict[str, dict[str, Any]] = {}
 
     for name in _iter_progress(list(model_data.keys()), desc=f'win={win_size}', verbose=verbose):
         logger.info('Running combination %s, win_size=%d...', name, win_size)
-        model = _make_estimator(model_data[name]['model'], random_state)
-        model_gs = GridSearchCV(model, model_data[name]['grid'], cv=cv, scoring=scoring, return_train_score=True)
+        model_gs = _make_model_search(model_data[name]['model'], model_data[name]['grid'],
+                                     random_state, cv, scoring)
         model_gs.fit(X_train, y_train, groups=groups)
         clone_clf = clone(model_gs.best_estimator_)
         y_train_probs = cross_val_predict(clone_clf, X_train, y_train, cv=cv, groups=groups, method='predict_proba')
@@ -387,7 +430,7 @@ def _evaluate_models_on_splits(
         logger.info('  MALE: %s', y_error_MALE)
 
         results[name] = {
-            'best_params': model_gs.best_params_,
+            'best_params': {k.removeprefix('model__'): v for k, v in model_gs.best_params_.items()},
             'best_score': model_gs.best_score_,
             'error_MAE': y_error_MAE,
             'error_MALE': y_error_MALE,
@@ -401,7 +444,9 @@ def _evaluate_models_on_splits(
                         data={'tests_bin': tests_bin, 'tests_no_bin': tests_no_bin,
                               'y_tests_forecasts': y_tests_forecasts,
                               'train_metrics': train_metrics,
-                              'train_accepted': train_accepted})
+                              'train_accepted': train_accepted,
+                              'feature_space': 'raw',
+                              'false_alarm_penalty': false_alarm_penalty})
 
     return results
 
@@ -449,12 +494,15 @@ def training(
     result_path = _create_result_subdir(output_path) if output_path is not None else None
     if result_path is not None:
         _dump_parameters(result_path, input_file_name, leak_name, char_name,
-                         {'model_data': model_data, 'validation_ratio': validation_ratio, 'win_sizes': win_sizes})
+                         {'model_data': model_data, 'validation_ratio': validation_ratio, 'win_sizes': win_sizes,
+                          'random_state': random_state, 'scoring': scoring,
+                          'false_alarm_penalty': false_alarm_penalty})
 
     all_results: dict[int, dict[str, dict[str, Any]]] = {}
     for win_size in win_sizes:
         X_train, y_train, groups, col_transform, train_bin, train_no_bin, tests_bin, tests_no_bin = \
-            _build_splits(seq_data, leak_name, characteristic, win_size, validation_ratio, rng)
+            _build_splits(seq_data, leak_name, characteristic, win_size, validation_ratio,
+                          np.random.RandomState(random_state))
 
         model_rs = random_state if random_state is not None else rng.randint(0, 2**31)
         all_results[win_size] = _evaluate_models_on_splits(
@@ -471,6 +519,7 @@ def train_test_splits(
     win_sizes: list[int],
     validation_ratio: float = 0.1,
     random_state: int | None = None,
+    split_by: str = "pair",
 ) -> dict[int, SplitData]:
     """Generate train/test splits for multiple window sizes without training.
 
@@ -480,18 +529,20 @@ def train_test_splits(
     :param win_sizes: List of integer window sizes
     :param validation_ratio: Fraction of data reserved for testing
     :param random_state: Seed for reproducibility. None uses numpy's global state.
+    :param split_by: "pair" keeps twins together; "tank" holds out whole tanks
+        and groups inner CV by tank (requires at least 3 tanks).
     :return: Dictionary of splits keyed by window size
     :raises ValueError: If ``leak_name`` or ``char_name`` is invalid.
     """
     _validate_params(leak_name, char_name)
-    rng = np.random.RandomState(random_state)
     seq_data = load_seq_file(input_file_name)
     characteristic = characteristics[char_name]
 
     splits_per_win_size: dict[int, SplitData] = {}
     for win_size in win_sizes:
         splits_per_win_size[win_size] = _build_splits(
-            seq_data, leak_name, characteristic, win_size, validation_ratio, rng)
+            seq_data, leak_name, characteristic, win_size, validation_ratio,
+            np.random.RandomState(random_state), split_by=split_by)
 
     return splits_per_win_size
 
@@ -538,7 +589,9 @@ def train_test_models(
     if result_path is not None:
         _dump_parameters(result_path, input_file_name, leak_name, char_name,
                          {'model_data': model_data, 'validation_ratio': validation_ratio,
-                          'win_sizes': list(splits.keys())})
+                          'win_sizes': list(splits.keys()), 'random_state': random_state,
+                          'scoring': scoring, 'false_alarm_penalty': false_alarm_penalty,
+                          'splits': {str(w): getattr(data[3], 'split_metadata_', {}) for w, data in splits.items()}})
 
     all_results: dict[int, dict[str, dict[str, Any]]] = {}
     for win_size in splits.keys():
@@ -555,20 +608,26 @@ def test_model(
     model_path: str,
     win_size: int,
     model_name: str,
-    tests_bin: list[TestSample],
-    tests_no_bin: list[TestSample],
-) -> None:
-    """Test a saved model on pre-computed test splits.
+    tests_bin: list[TestSample] | None = None,
+    tests_no_bin: list[TestSample] | None = None,
+) -> dict[str, Any]:
+    """Evaluate a trusted saved pipeline on its archived test set by default.
 
-    :param model_path: Path to the directory containing the saved model
-    :param win_size: Window size of the model to test
-    :param model_name: Name of the model
-    :param tests_bin: List of (X_test, y_test) tuples with binary labels
-    :param tests_no_bin: List of (X_test, y_leaks) tuples with leak volumes
+    Optional paired test arrays must contain RAW extracted features (v1.1+).
+    Saved joblib files must come from a trusted source. The stored MALE penalty
+    is reused; no split or scaler is reconstructed.
     """
-    model, _ = _load_model(result_path=model_path, win_size=win_size, model_name=model_name)
-
-    y_error_MAE, y_error_MALE, _ = _evaluate_on_tests(model, tests_bin, tests_no_bin)
-
-    logger.info('MAE:  %s', y_error_MAE)
-    logger.info('MALE: %s', y_error_MALE)
+    model, info = _load_model(model_path, win_size, model_name)
+    data = info['data']
+    if data.get('feature_space') != 'raw':
+        raise ValueError('Legacy model lacks a complete pipeline; retrain with version 1.1 or later')
+    if (tests_bin is None) != (tests_no_bin is None):
+        raise ValueError('Provide both binary and volume-labelled test arrays, or neither')
+    if tests_bin is None:
+        tests_bin = [(np.asarray(x), y) for x, y in data['tests_bin']]
+        tests_no_bin = [(np.asarray(x), y) for x, y in data['tests_no_bin']]
+    mae, male, forecasts = _evaluate_on_tests(
+        model, tests_bin, tests_no_bin, data.get('false_alarm_penalty'))
+    return {'error_MAE': mae, 'error_MALE': male,
+            'mean_MAE': float(np.mean(mae)), 'mean_MALE': float(np.mean(male)),
+            'forecasts': forecasts}

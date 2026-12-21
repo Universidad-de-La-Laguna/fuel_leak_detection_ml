@@ -67,8 +67,6 @@ scripts_privados/
 # Internal planning documents (not part of the package)
 docs/internal/
 
-# Paper figure outputs (regenerable; canonical copies live in the article repo)
-paper/*.pdf
-paper/*.png
-paper/model_comparison_data.json
-paper/model_comparison_table.tex
+# Paper figure outputs are tracked deliberately: the sdist ships the expected
+# results (see pyproject force-include); regenerate with paper/make_article_figures.py
+paper/graphical_abstract.*

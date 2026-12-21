@@ -9,6 +9,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 
 
@@ -57,22 +58,10 @@ def cmd_train(args: argparse.Namespace) -> None:
 
 
 def cmd_evaluate(args: argparse.Namespace) -> None:
-    """Evaluate a saved model."""
-    from .training import test_model, train_test_splits
-
-    win_sizes = [args.win_size]
-    splits = train_test_splits(
-        args.sequences, args.leak, args.feature,
-        win_sizes=win_sizes,
-        validation_ratio=args.validation_ratio,
-        random_state=args.seed,
-    )
-    # SplitData: (X_train, y_train, groups, col_transform,
-    #             train_bin, train_no_bin, tests_bin, tests_no_bin)
-    tests_bin = splits[args.win_size][6]
-    tests_no_bin = splits[args.win_size][7]
-
-    test_model(args.model_path, args.win_size, args.model_name, tests_bin, tests_no_bin)
+    """Reevaluate the exact archived test set with its fitted pipeline."""
+    from .training import test_model
+    result = test_model(args.model_path, args.win_size, args.model_name)
+    print(json.dumps(result, indent=2))
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -110,15 +99,6 @@ def main(argv: list[str] | None = None) -> None:
     p_eval.add_argument('--model-path', required=True, help='Path to experiment directory')
     p_eval.add_argument('--model-name', required=True, help='Model name (e.g., "Naive Bayes")')
     p_eval.add_argument('--win-size', type=int, required=True, help='Window size')
-    p_eval.add_argument('--sequences', required=True, help='Path to sequences pickle file')
-    p_eval.add_argument('--leak', required=True, choices=['constant', 'variable'], help='Leak type')
-    p_eval.add_argument('--feature', required=True, help='Feature name')
-    p_eval.add_argument('--validation-ratio', type=float, default=0.1, help='Validation ratio (default: 0.1)')
-    p_eval.add_argument('--seed', type=int, default=None,
-                        help='Random seed for the train/test split. WARNING: use the same seed '
-                             '(and validation ratio) as the "train" run that produced the model; '
-                             'otherwise the rebuilt test set may contain sequences the model was '
-                             'trained on, silently inflating the reported performance')
 
     args = parser.parse_args(argv)
 

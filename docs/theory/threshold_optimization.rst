@@ -105,3 +105,11 @@ References
 
 .. [1] Youden, W.J. (1950). "Index for rating diagnostic tests".
    *Cancer*, 3(1), 32--35. doi:10.1002/1097-0142
+
+Interpretation limit
+--------------------
+
+These threshold summaries describe training CV probabilities only. The
+``train_accepted`` flag is not an independent validation or certification.
+It does not replace the fitted estimator's decision rule for held-out
+predictions. A separately chosen threshold requires separate validation.

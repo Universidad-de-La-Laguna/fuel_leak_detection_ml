@@ -133,32 +133,20 @@ def test_make_seq_file_does_not_mutate_numpy_input(tmp_path):
 # CLI evaluate must pass tests_bin/tests_no_bin (indices 6 and 7)
 # ----------------------------------------------------------------------
 
-def test_cli_evaluate_uses_test_splits(monkeypatch, tmp_path):
+def test_cli_evaluate_uses_archived_test(monkeypatch, tmp_path, capsys):
     import importlib
-
     from fuel_leak_detection_ml import cli
-
-    # NB: `import fuel_leak_detection_ml.training as x` would bind the
-    # *function* `training` re-exported in __init__, not the module.
     training_mod = importlib.import_module('fuel_leak_detection_ml.training')
-
-    sentinel = {14: tuple(f'slot{i}' for i in range(8))}
     received = {}
-
+    def evaluate(mp, ws, mn):
+        received.update(path=mp, win=ws, name=mn)
+        return {'mean_MAE': 0.2}
+    monkeypatch.setattr(training_mod, 'test_model', evaluate)
     monkeypatch.setattr(training_mod, 'train_test_splits',
-                        lambda *a, **k: sentinel)
-    monkeypatch.setattr(training_mod, 'test_model',
-                        lambda mp, ws, mn, tb, tnb: received.update(
-                            tests_bin=tb, tests_no_bin=tnb))
-
-    cli.main(['evaluate', '--sequences', str(tmp_path / 'x.pkl'),
-              '--model-path', str(tmp_path), '--model-name', 'Naive Bayes',
-              '--win-size', '14', '--leak', 'constant', '--feature', 'variation'])
-
-    assert received['tests_bin'] == 'slot6', (
-        f"CLI evaluate passed {received['tests_bin']} as tests_bin "
-        "(index 5 is train_no_bin)")
-    assert received['tests_no_bin'] == 'slot7'
+                        lambda *a, **k: pytest.fail('CLI must not reconstruct a split'))
+    cli.main(['evaluate', '--model-path', str(tmp_path), '--model-name', 'Naive Bayes', '--win-size', '14'])
+    assert received == {'path': str(tmp_path), 'win': 14, 'name': 'Naive Bayes'}
+    assert 'mean_MAE' in capsys.readouterr().out
 
 
 # ----------------------------------------------------------------------
@@ -213,7 +201,10 @@ def test_excel_dependency_available():
     import importlib.util
     assert importlib.util.find_spec('openpyxl') is not None, (
         "openpyxl missing: get_file_data() cannot read .xlsx files")
-    import tomllib
+    try:
+        import tomllib
+    except ImportError:
+        import tomli as tomllib
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     with open(os.path.join(root, 'pyproject.toml'), 'rb') as f:
         deps = tomllib.load(f)['project']['dependencies']

@@ -102,13 +102,14 @@ class TestMakeTrainingSet:
         X, _, _, _ = _make_training_set(sequences, _variation, win_size=win_size)
         assert X.shape[1] == win_size
 
-    def test_x_is_standardized(self, seq_data):
-        """ColumnTransformer applies StandardScaler, so features should be ~mean=0, ~std=1."""
+    def test_x_preserves_raw_features(self, seq_data):
+        """v1.1: split extraction must not standardize before CV."""
         sequences = seq_data['normal'][:5] + seq_data['constant'][:5]
-        X, _, _, _ = _make_training_set(sequences, _variation, win_size=5)
-        col_means = np.mean(X, axis=0)
-        for m in col_means:
-            assert abs(m) < 0.5, f"Mean {m} too far from 0 after standardization"
+        X, _, _, adapter = _make_training_set(sequences, _variation, win_size=5)
+        from fuel_leak_detection_ml.training import _make_windows
+        expected = np.array([_variation(w) for s in sequences for w in _make_windows(s, 5)[0]])
+        assert sorted(map(tuple, X)) == sorted(map(tuple, expected))
+        np.testing.assert_array_equal(adapter.transform(expected), expected)
 
     def test_binary_labels(self, seq_data):
         sequences = seq_data['normal'][:3] + seq_data['constant'][:3]

@@ -30,8 +30,8 @@ authors:
     orcid: "https://orcid.org/0000-0002-4494-2556"
 repository-code: "https://github.com/Universidad-de-La-Laguna/fuel_leak_detection_ml"
 license: MIT
-version: 1.0.4
-date-released: "2026-08-01"
+version: 1.1.0
+date-released: "2026-09-12"
 keywords:
   - fuel leak detection
   - machine learning
@@ -43,7 +43,7 @@ references:
     title: "LeakSense: A Python library for machine learning-based fuel leak detection in underground storage tanks"
     journal: SoftwareX
     year: 2026
-    notes: "Submitted; DOI to be added upon acceptance."
+    notes: "Manuscript prepared for submission; not yet published."
   - type: article
     title: "Applying pattern classification techniques to the early detection of fuel leaks in petrol stations"
     authors:

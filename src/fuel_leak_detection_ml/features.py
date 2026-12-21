@@ -77,6 +77,8 @@ def _filtered_agr_variation(
     if sel_feat is None:
         sel_feat = ['acc', 'acc_ld', 'Prob']
 
+    if not 1 <= first_day < len(window['varia']):
+        raise ValueError('filtered_agr_var requires 1 <= first_day < win_size; use make_filtered_agr_variation(first_day=...)')
     df = pd.DataFrame.from_dict(window)
     val_cols = 'varia'
     leak_days = len(df) - first_day if last_day is None else last_day - first_day
@@ -184,6 +186,8 @@ def _diff_variation(window: Window) -> list[float]:
     :return: List of (win_size - 1) difference values.
     """
     v = window['varia']
+    if len(v) < 2:
+        raise ValueError('diff_variation requires win_size >= 2')
     return [v[i] - v[i - 1] for i in range(1, len(v))]
 
 

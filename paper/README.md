@@ -1,19 +1,19 @@
-# Paper reproduction
+# Reproduce the article (version 1.1.0)
 
-`make_article_figures.py` regenerates every result in the SoftwareX article
-(the results table and the three figures) from synthetic data with a fixed
-random seed. It needs only this library and its dependencies:
+From a source checkout/archive using Python 3.12:
 
-```bash
-pip install -e ..    # or: pip install fuel-leak-detection-ml
-python make_article_figures.py
+```sh
+python -m pip install -r requirements-reproduction.txt
+python -m pip install .
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python paper/make_article_figures.py
 ```
 
-Outputs (`model_comparison_data.json`, `model_comparison_table.tex`, and the
-figure PDFs) are written next to the script and are git-ignored here; the
-copies used in the published article live in the article's source repository.
-The run takes roughly 10 minutes (sequential grid search over all models).
-
-Exact metric values depend on the installed scikit-learn version; the version
-used for the published numbers is recorded in the `meta` block of the
-generated JSON.
+Outputs are written beside the script. The article uses five synthetic tanks,
+four for training and inner tank-grouped CV and one held-out tank. The seed is
+42, the feature/window is variation/14, and the MALE false-alarm penalty is
+fixed at 282.8. No private inventory records are used. The JSON records
+partitions, dependency versions, per-sequence metrics and selected parameters.
+The complete article bundle includes LaTeX and a graphical-abstract generator.
+Exact repetition is checked in the locked environment; other versions can differ.
+Convergence warnings are preserved in run logs; they must be inspected.
+The script is supplied in the source archive, not installed by the wheel.

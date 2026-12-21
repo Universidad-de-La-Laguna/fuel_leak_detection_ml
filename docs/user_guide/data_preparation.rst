@@ -57,6 +57,8 @@ tank inventory data from spreadsheet files::
         },
         tank_column='Tank ID',
         fuel_column='Fuel Type',
+        station_column='Station ID',
+        date_column='Date',
         excluded_tanks={'Tank_3'},  # optional: exclude known bad tanks
     )
 
@@ -117,3 +119,15 @@ generates realistic synthetic tank data::
 
 This produces ``data/example_sequences.pkl`` with 50 sequences of each type
 (normal, constant leak, variable leak) from 5 simulated tanks.
+
+Identity and daily continuity
+-----------------------------
+
+Use station and date columns whenever possible. Without dates the caller must
+ensure one correctly ordered record per day. Duplicate/nonconsecutive dates
+are rejected when a date column is supplied. Repeated tank IDs across files
+require a station column or explicit ``assume_same_tanks=True`` for fragments
+of the same physical tank. The latter is an assertion, not automatic validation.
+Dropping an interior day breaks the daily protocol; split continuous segments
+or impute before generating sequences. Offline interpolation may use future
+values and should not be assumed suitable for streaming detection.

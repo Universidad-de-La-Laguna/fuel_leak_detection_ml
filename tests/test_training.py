@@ -118,7 +118,9 @@ class TestTrainTestModels:
         )
         exp_dir = os.path.join(output_path, 'experiment_1')
         model, info = _load_model(exp_dir, win_size=5, model_name='Naive Bayes')
-        assert isinstance(model, GaussianNB)
+        from sklearn.pipeline import Pipeline
+        assert isinstance(model, Pipeline)
+        assert isinstance(model.named_steps['model'], GaussianNB)
         assert 'error_rates' in info
         assert 'error_MAE' in info['error_rates']
         assert 'error_MALE' in info['error_rates']

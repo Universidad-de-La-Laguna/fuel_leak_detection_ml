@@ -162,3 +162,14 @@ Exporting Results
         'NB': {'MAE': 0.15, 'MALE': 2.0, 'Detection Rate': 0.85},
         'RF': {'MAE': 0.08, 'MALE': 1.2, 'Detection Rate': 0.95},
     })
+
+Sampling units and interpretation
+---------------------------------
+
+Bootstrap and paired tests assume suitable independent units. Normal/leak twins,
+overlapping offsets and random splits of the same records are dependent.
+Holm correction controls multiplicity under valid component tests; it does not
+repair pseudoreplication. ``compliance_days`` evaluates one supplied error curve,
+not both detection and false-alarm regulatory criteria. Fix the MALE penalty
+when comparing different test sets. Use ``test_model(path, size, name)`` for
+reevaluation of archived test data with its original penalty.

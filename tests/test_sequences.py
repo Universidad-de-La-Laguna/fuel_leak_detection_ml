@@ -36,7 +36,7 @@ class TestMakeSeqFile:
             assert len(seq['leaks']) == 42
 
     def test_sequence_has_required_keys(self, seq_data):
-        required = {'leakstart', 'leaksize', 'offset', 'leaks',
+        required = {'tank_id', 'leakstart', 'leaksize', 'offset', 'leaks',
                      'start', 'final', 'sales', 'theor', 'varia'}
         for seq in seq_data['normal']:
             assert set(seq.keys()) == required

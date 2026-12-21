@@ -29,7 +29,7 @@ from .evaluation import (
 )
 from .features import characteristics, make_filtered_agr_variation, register_characteristic
 from .models import model_data
-from .persistence import load_experiment_results
+from .persistence import load_experiment_results, load_model
 from .preprocessing import detect_outliers, impute_missing_values
 from .sequences import load_seq_file, make_seq_file
 from .training import (
@@ -49,7 +49,7 @@ from .visualization import (
     results_to_latex,
 )
 
-__version__ = "1.0.4"
+__version__ = "1.1.0"
 
 __all__ = [
     # Baseline
@@ -86,6 +86,7 @@ __all__ = [
     "impute_missing_values",
     # Persistence
     "load_experiment_results",
+    "load_model",
     # Sequences
     "make_seq_file",
     "load_seq_file",
