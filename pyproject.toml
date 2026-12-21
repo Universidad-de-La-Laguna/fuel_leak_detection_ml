@@ -1,0 +1,67 @@
+[build-system]
+requires = ["hatchling >= 1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "fuel_leak_detection_ml"
+version = "1.0.4"
+authors = [
+  { name="Rafael Arnay", email="rarnayde@ull.edu.es" },
+  { name="Javier Hernández Aceituno", email="jhernaac@ull.edu.es" },
+  { name="Marta Sigut Saavedra", email="marsigut@ull.edu.es" },
+  { name="Silvia Alayón Miranda", email="salayon@ull.edu.es" },
+  { name="Pedro Antonio Toledo Delgado", email="petode@ull.edu.es" },
+]
+description = "LeakSense: ML-based fuel leak detection in storage tanks from inventory data (UNE-EN 13160-5)"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+	"joblib>=1.3",
+	"matplotlib>=3.7",
+	"numpy>=1.24",
+	"openpyxl>=3.1",
+	"pandas>=2.0",
+	"scikit-learn>=1.3",
+	"scipy>=1.10",
+	"seaborn>=0.12"
+]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+keywords = ["fuel", "leak detection", "machine learning", "tank monitoring", "UNE-EN 13160-5"]
+
+license = "MIT"
+license-files = ["LICEN[CS]E*"]
+
+[project.optional-dependencies]
+dev = ["pytest", "pytest-cov", "ruff"]
+docs = ["sphinx", "sphinx-rtd-theme"]
+progress = ["tqdm"]
+
+[project.scripts]
+fuel-leak-detect = "fuel_leak_detection_ml.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Universidad-de-La-Laguna/fuel_leak_detection_ml"
+Documentation = "https://fuel-leak-detection-ml.readthedocs.io"
+Issues = "https://github.com/Universidad-de-La-Laguna/fuel_leak_detection_ml/issues"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-v --tb=short"
+
+[tool.ruff]
+target-version = "py39"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]

@@ -1,0 +1,93 @@
+cff-version: 1.2.0
+title: "LeakSense: Fuel Leak Detection ML Library"
+message: "If you use this software, please cite it using the metadata from this file."
+type: software
+authors:
+  - given-names: Rafael
+    family-names: Arnay
+    email: rarnayde@ull.edu.es
+    affiliation: Universidad de La Laguna
+    orcid: "https://orcid.org/0000-0002-9074-0488"
+  - given-names: Javier
+    family-names: "Hernández Aceituno"
+    email: jhernaac@ull.edu.es
+    affiliation: Universidad de La Laguna
+    orcid: "https://orcid.org/0000-0001-8885-0605"
+  - given-names: Marta
+    family-names: Sigut Saavedra
+    email: marsigut@ull.edu.es
+    affiliation: Universidad de La Laguna
+    orcid: "https://orcid.org/0000-0001-7377-4582"
+  - given-names: Silvia
+    family-names: "Alayón Miranda"
+    email: salayon@ull.edu.es
+    affiliation: Universidad de La Laguna
+    orcid: "https://orcid.org/0000-0001-8498-3275"
+  - given-names: Pedro Antonio
+    family-names: Toledo Delgado
+    email: petode@ull.edu.es
+    affiliation: Universidad de La Laguna
+    orcid: "https://orcid.org/0000-0002-4494-2556"
+repository-code: "https://github.com/Universidad-de-La-Laguna/fuel_leak_detection_ml"
+license: MIT
+version: 1.0.4
+date-released: "2026-08-01"
+keywords:
+  - fuel leak detection
+  - machine learning
+  - inventory data
+  - tank monitoring
+  - UNE-EN 13160-5
+references:
+  - type: article
+    title: "LeakSense: A Python library for machine learning-based fuel leak detection in underground storage tanks"
+    journal: SoftwareX
+    year: 2026
+    notes: "Submitted; DOI to be added upon acceptance."
+  - type: article
+    title: "Applying pattern classification techniques to the early detection of fuel leaks in petrol stations"
+    authors:
+      - given-names: Marta
+        family-names: Sigut
+      - given-names: Silvia
+        family-names: "Alayón"
+      - given-names: Eladio
+        family-names: "Hernández"
+    journal: Journal of Cleaner Production
+    volume: 80
+    start: 262
+    end: 270
+    year: 2014
+    doi: "10.1016/j.jclepro.2014.05.070"
+  - type: article
+    title: "Time windows: The key to improving the early detection of fuel leaks in petrol stations"
+    authors:
+      - given-names: Silvia
+        family-names: "Alayón"
+      - given-names: Marta
+        family-names: Sigut
+      - given-names: Rafael
+        family-names: Arnay
+      - given-names: Pedro
+        family-names: Toledo
+    journal: Safety Science
+    volume: 130
+    year: 2020
+    doi: "10.1016/j.ssci.2020.104874"
+  - type: article
+    title: "Towards a more realistic approach to the problem of detecting fuel leaks in filling stations: Mixed time windows"
+    authors:
+      - given-names: Pedro
+        family-names: Toledo
+      - given-names: Rafael
+        family-names: Arnay
+      - given-names: Javier
+        family-names: "Hernández"
+      - given-names: Marta
+        family-names: Sigut
+      - given-names: Silvia
+        family-names: "Alayón"
+    journal: Journal of Cleaner Production
+    volume: 468
+    year: 2024
+    doi: "10.1016/j.jclepro.2024.143094"
