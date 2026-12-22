@@ -51,14 +51,14 @@ class TestThresholdDetector:
         np.testing.assert_allclose(proba.sum(axis=1), 1.0, atol=1e-10)
 
     def test_predict_proba_matches_explicit_sigmoid(self, simple_data):
-        """expit form must be bit-identical to 1/(1+exp(s-t)) for normal values."""
+        """expit form must equal 1/(1+exp(s-t)) up to floating-point rounding."""
         X, y = simple_data
         det = ThresholdDetector().fit(X, y)
         proba = det.predict_proba(X)
         scores = X.sum(axis=1)
         expected = 1.0 / (1.0 + np.exp(scores - det.threshold_))
-        np.testing.assert_array_equal(proba[:, 1], expected)
-        np.testing.assert_array_equal(proba[:, 0], 1.0 - expected)
+        np.testing.assert_allclose(proba[:, 1], expected, rtol=1e-12, atol=0)
+        np.testing.assert_allclose(proba[:, 0], 1.0 - expected, rtol=1e-12, atol=0)
 
     def test_predict_proba_no_overflow_for_extreme_scores(self):
         """Extreme scores must not raise overflow RuntimeWarning and saturate to 0/1."""
